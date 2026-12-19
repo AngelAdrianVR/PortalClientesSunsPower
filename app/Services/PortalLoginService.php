@@ -115,6 +115,21 @@ class PortalLoginService
     }
 
     /**
+     * Identifica al cliente por su PIN de acceso de 4 dígitos.
+     * El PIN es único por cliente, por lo que la coincidencia debe ser exacta.
+     */
+    public function resolveByPin(string $pin): ?Client
+    {
+        $pin = trim($pin);
+
+        if (! preg_match('/^\d{4}$/', $pin)) {
+            return null;
+        }
+
+        return Client::query()->where('portal_pin', $pin)->first();
+    }
+
+    /**
      * Texto comparable: minúsculas, sin acentos y con espacios simples.
      * Los espacios "duros" (no separables) y los repetidos se unifican, porque
      * es habitual que vengan pegados desde Excel o desde el ERP.

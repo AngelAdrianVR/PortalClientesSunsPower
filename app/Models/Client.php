@@ -38,6 +38,12 @@ class Client extends Model implements AuthenticatableContract
         'country',
         'coordinates',
         'notes',
+        'portal_pin',
+        'portal_photo_path',
+    ];
+
+    protected $hidden = [
+        'portal_pin',
     ];
 
     public function branch(): BelongsTo
@@ -63,6 +69,26 @@ class Client extends Model implements AuthenticatableContract
     public function portalPayments(): HasMany
     {
         return $this->hasMany(PortalPayment::class);
+    }
+
+    /**
+     * URL pública (relativa, sin host) de la foto de perfil del portal.
+     */
+    public function getPortalPhotoUrlAttribute(): ?string
+    {
+        if (! $this->portal_photo_path) {
+            return null;
+        }
+
+        $url = \Illuminate\Support\Facades\Storage::disk('public')->url($this->portal_photo_path);
+        $relative = parse_url($url, PHP_URL_PATH);
+
+        return $relative ?: $url;
+    }
+
+    public function getHasPortalPinAttribute(): bool
+    {
+        return ! empty($this->portal_pin);
     }
 
     public function getFullAddressAttribute(): string

@@ -17,6 +17,11 @@ const props = defineProps({
 });
 
 const activeTab = ref('info');
+const visibleMonitoringPasswords = ref({});
+
+function toggleMonitoringPassword(index) {
+    visibleMonitoringPasswords.value[index] = !visibleMonitoringPasswords.value[index];
+}
 
 /** ¿El proveedor ya asignó un plan de pago a este servicio? (sin plan no se puede pagar). */
 const hasPlan = computed(() => hasPaymentPlan(props.service.payment_method));
@@ -215,6 +220,72 @@ function openStatement() {
                                 <strong>{{ fmtMoney(service.total_amount) }}</strong>
                             </el-descriptions-item>
                         </el-descriptions>
+
+                        <!-- Sitios de monitoreo -->
+                        <div
+                            v-for="(credentials, index) in service.monitoring_credentials || []"
+                            :key="index"
+                            class="monitoring-card"
+                        >
+                            <div class="monitoring-head">
+                                <div class="monitoring-head-left">
+                                    <div class="monitoring-icon">
+                                        <el-icon :size="20"><Monitor /></el-icon>
+                                    </div>
+                                    <div>
+                                        <h3 class="monitoring-title">Sistema de monitoreo</h3>
+                                        <p class="monitoring-subtitle">
+                                            {{ credentials.page_name }}
+                                        </p>
+                                    </div>
+                                </div>
+                                <a
+                                    v-if="credentials.url"
+                                    :href="credentials.url"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="monitoring-link"
+                                >
+                                    Abrir plataforma
+                                    <el-icon><TopRight /></el-icon>
+                                </a>
+                            </div>
+
+                            <el-descriptions :column="2" border size="small" class="monitoring-desc">
+                                <el-descriptions-item label="Página">
+                                    {{ credentials.page_name }}
+                                </el-descriptions-item>
+                                <el-descriptions-item label="Usuario">
+                                    {{ credentials.username }}
+                                </el-descriptions-item>
+                                <el-descriptions-item label="Contraseña">
+                                    <span class="monitoring-password">
+                                        {{ visibleMonitoringPasswords[index] ? credentials.password : '••••••••' }}
+                                    </span>
+                                    <el-button
+                                        link
+                                        type="primary"
+                                        size="small"
+                                        @click="toggleMonitoringPassword(index)"
+                                    >
+                                        <el-icon>
+                                            <component :is="visibleMonitoringPasswords[index] ? 'Hide' : 'View'" />
+                                        </el-icon>
+                                        <span class="ml-1">{{ visibleMonitoringPasswords[index] ? 'Ocultar' : 'Mostrar' }}</span>
+                                    </el-button>
+                                </el-descriptions-item>
+                                <el-descriptions-item v-if="credentials.url" label="Link">
+                                    <a
+                                        :href="credentials.url"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="monitoring-url"
+                                    >
+                                        {{ credentials.url }}
+                                    </a>
+                                </el-descriptions-item>
+                            </el-descriptions>
+                        </div>
                     </div>
                 </el-tab-pane>
 
@@ -443,6 +514,87 @@ function openStatement() {
     margin-left: 10px;
     color: #0ea5e9;
     font-size: 13px;
+}
+
+.monitoring-card {
+    margin-top: 22px;
+    padding: 16px;
+    border: 1px solid #dbeafe;
+    border-radius: 12px;
+    background: #f8fbff;
+}
+
+.monitoring-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+
+.monitoring-head-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.monitoring-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #dbeafe;
+    color: #1e3a8a;
+}
+
+.monitoring-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.monitoring-subtitle {
+    margin: 2px 0 0;
+    font-size: 13px;
+    color: #475569;
+}
+
+.monitoring-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #1e3a8a;
+    text-decoration: none;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: #ffffff;
+    border: 1px solid #bfdbfe;
+}
+
+.monitoring-link:hover {
+    background: #eff6ff;
+}
+
+.monitoring-desc :deep(.el-descriptions__label) {
+    font-weight: 600;
+}
+
+.monitoring-password {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    margin-right: 6px;
+    letter-spacing: 0.06em;
+}
+
+.monitoring-url {
+    color: #1d4ed8;
+    font-size: 12px;
+    word-break: break-all;
 }
 
 .statement-table {

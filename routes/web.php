@@ -25,6 +25,9 @@ Route::middleware('guest')->group(function () {
     Route::post('/login', [PortalAuthController::class, 'login'])
         ->middleware('throttle:login')
         ->name('login');
+    Route::post('/login/pin', [PortalAuthController::class, 'loginWithPin'])
+        ->middleware('throttle:pin-login')
+        ->name('login.pin');
 });
 
 Route::post('/logout', [PortalAuthController::class, 'logout'])
@@ -35,6 +38,11 @@ Route::post('/logout', [PortalAuthController::class, 'logout'])
 Route::middleware('auth:portal')->group(function () {
     // Panel general
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+
+    // Configuraciones del perfil del cliente: datos, foto y PIN de acceso
+    Route::get('/perfil', [\App\Http\Controllers\Portal\ProfileController::class, 'show'])->name('portal.profile.show');
+    Route::post('/perfil/pin', [\App\Http\Controllers\Portal\ProfileController::class, 'updatePin'])->name('portal.profile.pin');
+    Route::post('/perfil/foto', [\App\Http\Controllers\Portal\ProfileController::class, 'updatePhoto'])->name('portal.profile.photo');
 
     // Módulo de servicios
     Route::get('/servicios', [ServiceController::class, 'index'])->name('services.index');

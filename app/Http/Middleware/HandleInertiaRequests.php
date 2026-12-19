@@ -45,7 +45,12 @@ class HandleInertiaRequests extends Middleware
                 /** @var \App\Models\Client|null $client */
                 $client = $request->user('portal');
 
-                return $client ? ['id' => $client->id, 'name' => $client->name] : null;
+                return $client ? [
+                    'id' => $client->id,
+                    'name' => $client->name,
+                    'has_pin' => (bool) $client->portal_pin,
+                    'photo_url' => $client->portal_photo_url,
+                ] : null;
             },
         ];
     }

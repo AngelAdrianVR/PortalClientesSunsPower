@@ -51,6 +51,10 @@ const activeIndex = computed(() => {
         return '/servicios';
     }
 
+    if (url.startsWith('/perfil')) {
+        return '/perfil';
+    }
+
     return '/dashboard';
 });
 
@@ -98,6 +102,10 @@ function goDashboard() {
                 <el-icon><VideoPlay /></el-icon>
                 <template #title>Tutoriales</template>
             </el-menu-item>
+            <el-menu-item index="/perfil">
+                <el-icon><User /></el-icon>
+                <template #title>Mi perfil</template>
+            </el-menu-item>
         </el-menu>
 
         <div class="portal-aside-footer">
@@ -136,12 +144,16 @@ function goDashboard() {
                     <el-icon><VideoPlay /></el-icon>
                     <template #title>Tutoriales</template>
                 </el-menu-item>
+                <el-menu-item index="/perfil">
+                    <el-icon><User /></el-icon>
+                    <template #title>Mi perfil</template>
+                </el-menu-item>
             </el-menu>
 
             <!-- Usuario + cierre de sesión al pie del sidenav (solo móvil) -->
             <div v-if="portalClient" class="drawer-user">
                 <div class="drawer-user-main">
-                    <el-avatar :size="34" class="portal-avatar">{{ initials }}</el-avatar>
+                    <el-avatar :size="34" :src="portalClient.photo_url" class="portal-avatar">{{ initials }}</el-avatar>
                     <div class="drawer-user-info">
                         <span class="drawer-user-name">{{ portalClient.name }}</span>
                         <span class="drawer-user-role">Cliente del portal</span>

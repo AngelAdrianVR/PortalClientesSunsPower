@@ -53,6 +53,7 @@ class ServiceOrder extends Model
         'pre_installation_details',
         'pre_installation_assigned_to',
         'notes',
+        'monitoring_credentials',
     ];
 
     protected function casts(): array
@@ -66,6 +67,7 @@ class ServiceOrder extends Model
             'total_capacity' => 'decimal:2',
             'inventory_reconciled' => 'boolean',
             'requires_pre_installation' => 'boolean',
+            'monitoring_credentials' => 'array',
         ];
     }
 
