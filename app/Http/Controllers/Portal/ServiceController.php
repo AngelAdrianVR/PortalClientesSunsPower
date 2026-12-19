@@ -126,6 +126,7 @@ class ServiceController extends Controller
                 'total_capacity' => $serviceOrder->total_capacity,
                 'meter_number' => $serviceOrder->meter_number,
                 'installation_address' => $serviceOrder->installation_address,
+                'monitoring_credentials' => $this->monitoringCredentials($serviceOrder),
                 'contract' => $serviceOrder->contract ? [
                     'status' => $serviceOrder->contract->status,
                     'signed_url' => $serviceOrder->contract->signed_url,
@@ -146,5 +147,36 @@ class ServiceController extends Controller
             'balance' => PortfolioService::balanceForOrder($serviceOrder),
             'methods' => PortalPayment::METHODS,
         ]);
+    }
+
+    /**
+     * Sitios de monitoreo capturados en el ERP (lista normalizada).
+     * Admite el formato anterior de un solo objeto.
+     */
+    private function monitoringCredentials(ServiceOrder $serviceOrder): array
+    {
+        $stored = $serviceOrder->monitoring_credentials;
+
+        if (! is_array($stored) || $stored === []) {
+            return [];
+        }
+
+        $items = array_is_list($stored) ? $stored : [$stored];
+        $result = [];
+
+        foreach ($items as $item) {
+            if (! is_array($item) || empty($item['page_name'])) {
+                continue;
+            }
+
+            $result[] = [
+                'page_name' => $item['page_name'] ?? null,
+                'username' => $item['username'] ?? null,
+                'password' => $item['password'] ?? null,
+                'url' => $item['url'] ?? null,
+            ];
+        }
+
+        return $result;
     }
 }

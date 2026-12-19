@@ -45,6 +45,65 @@ function logout() {
     router.post(route('logout'));
 }
 
+function goProfile() {
+    router.visit(route('portal.profile.show'));
+}
+
+// --- Aviso de acceso con PIN (solo si el cliente aún no crea su PIN) ---
+const pinPromptVisible = ref(false);
+
+function pinPromptKey(clientId) {
+    return `portal_pin_prompt_dismissed_${clientId}`;
+}
+
+function dismissPinPrompt() {
+    pinPromptVisible.value = false;
+    const clientId = portalClient.value?.id;
+    if (!clientId) return;
+    try {
+        sessionStorage.setItem(pinPromptKey(clientId), '1');
+    } catch (error) {
+        // sessionStorage no disponible (modo privado restrictivo).
+    }
+}
+
+function goCreatePin() {
+    dismissPinPrompt();
+    goProfile();
+}
+
+watch(
+    [() => page.url, portalClient],
+    ([url, client]) => {
+        const isDashboard = (url || '').startsWith('/dashboard');
+
+        if (!isDashboard || !client || client.has_pin) {
+            return;
+        }
+
+        let dismissed = false;
+        try {
+            dismissed = sessionStorage.getItem(pinPromptKey(client.id)) === '1';
+        } catch (error) {
+            dismissed = false;
+        }
+
+        if (!dismissed) {
+            pinPromptVisible.value = true;
+        }
+    },
+    { immediate: true }
+);
+
+watch(
+    () => portalClient.value?.has_pin,
+    (hasPin) => {
+        if (hasPin) {
+            pinPromptVisible.value = false;
+        }
+    }
+);
+
 const initials = computed(() => {
     const name = portalClient.value?.name || 'C';
 
@@ -74,7 +133,7 @@ const initials = computed(() => {
                 <!-- En móvil el acceso al usuario/cierre de sesión vive en el SideNav (pie del drawer) -->
                 <el-dropdown v-if="portalClient && !isMobile" trigger="click">
                     <div class="portal-user">
-                        <el-avatar :size="34" class="portal-avatar">{{ initials }}</el-avatar>
+                        <el-avatar :size="34" :src="portalClient.photo_url" class="portal-avatar">{{ initials }}</el-avatar>
                         <span class="portal-user-name">{{ portalClient.name }}</span>
                         <el-icon class="portal-user-caret"><ArrowDown /></el-icon>
                     </div>
@@ -82,6 +141,10 @@ const initials = computed(() => {
                         <el-dropdown-menu>
                             <el-dropdown-item disabled>
                                 <span class="dropdown-client">Cliente: {{ portalClient.name }}</span>
+                            </el-dropdown-item>
+                            <el-dropdown-item @click="goProfile">
+                                <el-icon><User /></el-icon>
+                                Mi perfil
                             </el-dropdown-item>
                             <el-dropdown-item divided @click="logout">
                                 <el-icon><SwitchButton /></el-icon>
@@ -96,6 +159,34 @@ const initials = computed(() => {
                 <slot />
             </el-main>
         </el-container>
+
+        <!-- Aviso de acceso con PIN: aparece al entrar al portal si aún no hay PIN -->
+        <el-dialog
+            v-model="pinPromptVisible"
+            title="Acceso con PIN"
+            width="min(430px, 94vw)"
+            align-center
+            class="pin-prompt-dialog"
+        >
+            <div class="pin-prompt-body">
+                <div class="pin-prompt-icon">
+                    <el-icon :size="30"><Key /></el-icon>
+                </div>
+                <p class="pin-prompt-text">
+                    Ahora puedes acceder a tu portal con un <strong>PIN de 4 dígitos</strong>,
+                    además de tu nombre, RFC o número de teléfono.
+                </p>
+                <p class="pin-prompt-sub">
+                    Crea tu PIN y agrega tu foto desde la configuración de tu perfil.
+                </p>
+            </div>
+            <template #footer>
+                <div class="pin-prompt-actions">
+                    <el-button @click="dismissPinPrompt">Más tarde</el-button>
+                    <el-button type="primary" @click="goCreatePin">Crear PIN</el-button>
+                </div>
+            </template>
+        </el-dialog>
     </el-container>
 </template>
 
@@ -169,5 +260,45 @@ const initials = computed(() => {
 .dropdown-client {
     color: #64748b;
     font-size: 12px;
+}
+
+.pin-prompt-body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 12px;
+    padding: 4px 6px 0;
+}
+
+.pin-prompt-icon {
+    width: 64px;
+    height: 64px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #eef2ff;
+    color: #1e3a8a;
+}
+
+.pin-prompt-text {
+    margin: 0;
+    color: #334155;
+    font-size: 14px;
+    line-height: 1.6;
+}
+
+.pin-prompt-sub {
+    margin: 0;
+    color: #64748b;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.pin-prompt-actions {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
 }
 </style>

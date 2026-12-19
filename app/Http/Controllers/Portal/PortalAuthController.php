@@ -62,6 +62,38 @@ class PortalAuthController extends Controller
     }
 
     /**
+     * Inicia sesión con el PIN de 4 dígitos creado por el propio cliente.
+     */
+    public function loginWithPin(Request $request)
+    {
+        if (Auth::guard('portal')->check()) {
+            return redirect()->route('dashboard');
+        }
+
+        $validated = $request->validate([
+            'pin' => ['required', 'digits:4'],
+        ], [
+            'pin.required' => 'Ingresa tu PIN de 4 dígitos.',
+            'pin.digits' => 'El PIN debe tener exactamente 4 dígitos.',
+        ]);
+
+        /** @var Client|null $client */
+        $client = app(PortalLoginService::class)->resolveByPin($validated['pin']);
+
+        if (! $client) {
+            throw ValidationException::withMessages([
+                'pin' => 'No encontramos un cliente con ese PIN. Verifica los dígitos e intenta de nuevo.',
+            ]);
+        }
+
+        Auth::guard('portal')->login($client);
+
+        $request->session()->regenerate();
+
+        return redirect()->intended(route('dashboard'));
+    }
+
+    /**
      * Cierra la sesión del portal y regresa al login.
      */
     public function logout(Request $request)
