@@ -12,6 +12,8 @@ const props = defineProps({
     installments: { type: Array, default: () => [] },
     payments: { type: Array, default: () => [] },
     abonos: { type: Array, default: () => [] },
+    evidences: { type: Array, default: () => [] },
+    conformity: { type: Object, default: null },
     balance: { type: Number, default: 0 },
     methods: { type: Array, default: () => [] },
 });
@@ -88,6 +90,15 @@ function openAbono() {
 
 const totalPaid = computed(() => Math.max(0, props.service.total_amount - props.balance));
 const overdueInterest = computed(() => props.installments.reduce((sum, i) => sum + Number(i.interest || 0), 0));
+const evidenceCount = computed(() => props.evidences.reduce((sum, e) => sum + (e.media?.length || 0), 0));
+
+function evidenceImages(evidence) {
+    return (evidence.media || []).filter((media) => media.is_image).map((media) => media.url);
+}
+
+function evidenceImageIndex(evidence, media) {
+    return evidenceImages(evidence).indexOf(media.url);
+}
 
 function statusTag(status) {
     if (status === 'Completado') return 'success';
@@ -128,6 +139,25 @@ function onAbonoSuccess() {
 /** Abre el estado de cuenta de este servicio en una pestaña nueva (sin AppLayout). */
 function openStatement() {
     window.open(route('statement.view') + '?servicio=' + props.service.id, '_blank');
+}
+
+/** Formato de conformidad: abrir la página pública del ERP (ver / firmar / PDF). */
+function openConformityFormat(url = null) {
+    const target = url || props.conformity?.public_url;
+
+    if (!target) {
+        return;
+    }
+
+    window.open(target, '_blank', 'noopener,noreferrer');
+}
+
+function formatQuantity(value) {
+    const number = Number(value || 0);
+
+    return Number.isInteger(number)
+        ? number.toString()
+        : number.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
 }
 </script>
 
@@ -178,6 +208,29 @@ function openStatement() {
             </template>
             {{ noPlanMessage }}
         </el-alert>
+
+        <!-- Indicador vistoso cuando el formato de conformidad está pendiente de firma -->
+        <div v-if="conformity && conformity.needs_signature" class="conformity-banner">
+            <div class="conformity-banner-icon">
+                <el-icon :size="26"><EditPen /></el-icon>
+            </div>
+            <div class="conformity-banner-body">
+                <h3>Formato de conformidad pendiente de firma</h3>
+                <p>
+                    Revisa los materiales de tu instalación y firma tu conformidad para completar tu expediente.
+                </p>
+            </div>
+            <el-button
+                type="warning"
+                size="large"
+                class="conformity-banner-btn"
+                :disabled="!conformity.public_url"
+                @click="openConformityFormat()"
+            >
+                <el-icon><EditPen /></el-icon>
+                Firmar formato
+            </el-button>
+        </div>
 
         <el-card shadow="never" class="panel">
             <el-tabs v-model="activeTab">
@@ -426,6 +479,221 @@ function openStatement() {
                     </el-table>
                     <el-empty v-if="!payments.length" description="Sin pagos validados" :image-size="70" />
                 </el-tab-pane>
+
+                <el-tab-pane name="evidences">
+                    <template #label>
+                        Evidencias
+                        <el-badge v-if="evidenceCount" :value="evidenceCount" class="tab-badge" />
+                    </template>
+
+                    <div v-if="evidences.length" class="evidence-list">
+                        <div v-for="evidence in evidences" :key="evidence.id" class="evidence-card">
+                            <div class="evidence-head">
+                                <h3 class="evidence-title">{{ evidence.title }}</h3>
+                                <p v-if="evidence.comment" class="evidence-description">{{ evidence.comment }}</p>
+                                <p v-else-if="evidence.description" class="evidence-description">{{ evidence.description }}</p>
+                            </div>
+
+                            <div class="evidence-grid">
+                                <div v-for="media in evidence.media" :key="media.id" class="evidence-item">
+                                    <el-image
+                                        v-if="media.is_image"
+                                        :src="media.url"
+                                        :preview-src-list="evidenceImages(evidence)"
+                                        :initial-index="evidenceImageIndex(evidence, media)"
+                                        fit="cover"
+                                        class="evidence-image"
+                                        preview-teleported
+                                        hide-on-click-modal
+                                    >
+                                        <template #error>
+                                            <div class="evidence-fallback">
+                                                <el-icon :size="24"><Picture /></el-icon>
+                                                <span>Sin vista previa</span>
+                                            </div>
+                                        </template>
+                                    </el-image>
+                                    <a
+                                        v-else
+                                        :href="media.url"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="evidence-file"
+                                    >
+                                        <el-icon :size="24"><Document /></el-icon>
+                                        <span>{{ media.file_name }}</span>
+                                    </a>
+                                    <p v-if="media.is_image" class="evidence-filename">{{ media.file_name }}</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <el-empty
+                        v-else
+                        description="Aún no hay evidencias fotográficas registradas para este servicio"
+                        :image-size="80"
+                    />
+                </el-tab-pane>
+
+                <el-tab-pane v-if="conformity" name="conformity">
+                    <template #label>
+                        Formato de conformidad
+                        <span v-if="conformity.needs_signature" class="conformity-tab-dot" aria-hidden="true"></span>
+                    </template>
+
+                    <!-- Pending de firma: llamada a la acción -->
+                    <div v-if="conformity.needs_signature" class="conformity-cta">
+                        <div class="conformity-cta-icon">
+                            <el-icon :size="28"><EditPen /></el-icon>
+                        </div>
+                        <div class="conformity-cta-text">
+                            <h3>Falta tu firma en el formato de conformidad</h3>
+                            <p>
+                                El despiece de materiales de tu instalación ya está aprobado. Revisa el listado y
+                                firma tu conformidad; puedes hacerlo desde cualquier dispositivo.
+                            </p>
+                        </div>
+                        <el-button
+                            type="warning"
+                            size="large"
+                            class="conformity-cta-btn"
+                            :disabled="!conformity.public_url"
+                            @click="openConformityFormat()"
+                        >
+                            <el-icon><EditPen /></el-icon>
+                            Firmar formato de conformidad
+                        </el-button>
+                    </div>
+
+                    <!-- Ya firmado -->
+                    <div v-else-if="conformity.is_signed" class="conformity-status conformity-status-signed">
+                        <el-icon :size="22"><CircleCheck /></el-icon>
+                        <div>
+                            <strong>Formato de conformidad firmado</strong>
+                            <p>
+                                Firmado por {{ conformity.client_signature?.signer_name || client.name }}
+                                <span v-if="conformity.client_signature?.signed_at">
+                                    · {{ conformity.client_signature.signed_at }}
+                                </span>
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Aún en revisión interna -->
+                    <div v-else class="conformity-status conformity-status-pending">
+                        <el-icon :size="22"><Clock /></el-icon>
+                        <div>
+                            <strong>Formato en preparación</strong>
+                            <p>
+                                El equipo de Sun's Power MX está revisando el despiece. Cuando esté aprobado podrás
+                                firmarlo desde aquí.
+                            </p>
+                        </div>
+                    </div>
+
+                    <h3 class="section-title">Materiales y productos utilizados</h3>
+                    <el-table :data="conformity.items" size="small" class="conformity-table">
+                        <el-table-column label="Concepto" min-width="200">
+                            <template #default="{ row }">
+                                <strong>{{ row.name }}</strong>
+                                <div v-if="row.sku" class="conformity-sku">{{ row.sku }}</div>
+                            </template>
+                        </el-table-column>
+                        <el-table-column label="Cantidad" align="right" width="110">
+                            <template #default="{ row }">{{ formatQuantity(row.quantity) }}</template>
+                        </el-table-column>
+                        <el-table-column prop="unit_label" label="Unidad" width="110" />
+                    </el-table>
+                    <el-empty
+                        v-if="!conformity.items?.length"
+                        description="Sin materiales registrados en el despiece"
+                        :image-size="70"
+                    />
+
+                    <div v-if="conformity.totals_by_unit?.length" class="conformity-totals">
+                        <span class="conformity-totals-label">Totales:</span>
+                        <el-tag
+                            v-for="total in conformity.totals_by_unit"
+                            :key="total.unit"
+                            type="success"
+                            effect="light"
+                            round
+                        >
+                            {{ formatQuantity(total.quantity) }} {{ total.unit_label }}
+                        </el-tag>
+                    </div>
+
+                    <div class="conformity-observations">
+                        <strong>Observaciones:</strong>
+                        <template v-if="conformity.client_signature">
+                            {{
+                                conformity.client_signature.no_observations
+                                    ? 'Sin observaciones'
+                                    : (conformity.client_signature.notes || 'Sin observaciones')
+                            }}
+                        </template>
+                        <span v-else class="muted"> Pendiente de registrar al firmar</span>
+                    </div>
+
+                    <div class="conformity-signatures">
+                        <div class="conformity-signature-card">
+                            <div class="conformity-signature-role">Cliente</div>
+                            <p>
+                                <strong>Nombre:</strong>
+                                {{ conformity.client_signature?.signer_name || client.name }}
+                            </p>
+                            <div v-if="conformity.client_signature?.signature_url" class="conformity-signature-img-wrap">
+                                <img
+                                    :src="conformity.client_signature.signature_url"
+                                    alt="Firma del cliente"
+                                    class="conformity-signature-img"
+                                />
+                            </div>
+                            <p v-if="conformity.client_signature?.signed_at" class="muted">
+                                {{ conformity.client_signature.signed_at }}
+                            </p>
+                            <p v-else class="muted">Pendiente de firma</p>
+                        </div>
+
+                        <div class="conformity-signature-card">
+                            <div class="conformity-signature-role">Por Sun's Power MX</div>
+                            <p>
+                                <strong>Nombre y puesto:</strong>
+                                {{ conformity.spmx_signature?.name || '—' }}
+                                <template v-if="conformity.spmx_signature?.position">
+                                    · {{ conformity.spmx_signature.position }}
+                                </template>
+                            </p>
+                            <div v-if="conformity.spmx_signature?.signature_url" class="conformity-signature-img-wrap">
+                                <img
+                                    :src="conformity.spmx_signature.signature_url"
+                                    alt="Firma Sun's Power MX"
+                                    class="conformity-signature-img"
+                                />
+                            </div>
+                            <p v-if="conformity.spmx_signature?.signed_at" class="muted">
+                                {{ conformity.spmx_signature.signed_at }}
+                            </p>
+                            <p v-else class="muted">Pendiente de firma</p>
+                        </div>
+                    </div>
+
+                    <div class="conformity-actions">
+                        <el-button
+                            v-if="conformity.public_url"
+                            type="primary"
+                            :plain="!conformity.needs_signature"
+                            @click="openConformityFormat()"
+                        >
+                            <el-icon><Document /></el-icon>
+                            {{ conformity.needs_signature ? 'Firmar formato' : 'Ver formato completo' }}
+                        </el-button>
+                        <el-button v-if="conformity.pdf_url" plain @click="openConformityFormat(conformity.pdf_url)">
+                            <el-icon><Download /></el-icon>
+                            Descargar PDF
+                        </el-button>
+                    </div>
+                </el-tab-pane>
             </el-tabs>
         </el-card>
 
@@ -661,5 +929,329 @@ function openStatement() {
 
 .muted {
     color: #94a3b8;
+}
+
+.evidence-list {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.evidence-card {
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 14px;
+    background: #f8fafc;
+}
+
+.evidence-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.evidence-description {
+    margin: 4px 0 0;
+    font-size: 13px;
+    color: #64748b;
+    line-height: 1.4;
+}
+
+.evidence-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+}
+
+.evidence-item {
+    min-width: 0;
+}
+
+.evidence-image {
+    width: 100%;
+    height: 150px;
+    border-radius: 8px;
+    background: #e2e8f0;
+    display: block;
+}
+
+.evidence-fallback {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    color: #94a3b8;
+    font-size: 12px;
+}
+
+.evidence-filename {
+    margin: 5px 0 0;
+    font-size: 11px;
+    color: #64748b;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.evidence-file {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    height: 150px;
+    border-radius: 8px;
+    border: 1px solid #dbeafe;
+    background: #eff6ff;
+    color: #1d4ed8;
+    text-decoration: none;
+    font-size: 12px;
+    padding: 8px;
+    text-align: center;
+    word-break: break-word;
+}
+
+/* --- Formato de conformidad --- */
+.conformity-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+    padding: 16px 18px;
+    margin-bottom: 16px;
+    border-radius: 14px;
+    border: 2px solid #f59e0b;
+    background: linear-gradient(135deg, #fffbeb, #fef3c7);
+    animation: conformity-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes conformity-pulse {
+    0%, 100% {
+        box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.35), 0 10px 25px -12px rgba(245, 158, 11, 0.6);
+    }
+    50% {
+        box-shadow: 0 0 0 9px rgba(245, 158, 11, 0), 0 10px 25px -6px rgba(245, 158, 11, 0.85);
+    }
+}
+
+.conformity-banner-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f59e0b;
+    color: #ffffff;
+    flex-shrink: 0;
+}
+
+.conformity-banner-body {
+    flex: 1 1 240px;
+    min-width: 0;
+}
+
+.conformity-banner-body h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: #92400e;
+}
+
+.conformity-banner-body p {
+    margin: 4px 0 0;
+    font-size: 13px;
+    color: #b45309;
+    line-height: 1.4;
+}
+
+.conformity-banner-btn {
+    flex-shrink: 0;
+    font-weight: 700;
+}
+
+.conformity-tab-dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    margin-left: 6px;
+    border-radius: 50%;
+    background: #f59e0b;
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7);
+    animation: conformity-dot 1.4s ease-out infinite;
+}
+
+@keyframes conformity-dot {
+    0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7); }
+    70% { box-shadow: 0 0 0 7px rgba(245, 158, 11, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+}
+
+.conformity-cta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+    padding: 18px;
+    border-radius: 14px;
+    border: 2px dashed #f59e0b;
+    background: #fffbeb;
+    margin-bottom: 18px;
+    animation: conformity-pulse 1.8s ease-in-out infinite;
+}
+
+.conformity-cta-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #f59e0b;
+    color: #ffffff;
+    flex-shrink: 0;
+}
+
+.conformity-cta-text {
+    flex: 1 1 260px;
+    min-width: 0;
+}
+
+.conformity-cta-text h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: #92400e;
+}
+
+.conformity-cta-text p {
+    margin: 4px 0 0;
+    font-size: 13px;
+    color: #b45309;
+    line-height: 1.45;
+}
+
+.conformity-cta-btn {
+    flex-shrink: 0;
+    font-weight: 700;
+}
+
+.conformity-status {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    margin-bottom: 16px;
+}
+
+.conformity-status strong {
+    display: block;
+    font-size: 14px;
+}
+
+.conformity-status p {
+    margin: 3px 0 0;
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.conformity-status-signed {
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    color: #166534;
+}
+
+.conformity-status-pending {
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1d4ed8;
+}
+
+.conformity-table {
+    margin-bottom: 12px;
+}
+
+.conformity-sku {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    color: #94a3b8;
+}
+
+.conformity-totals {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+.conformity-totals-label {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #64748b;
+}
+
+.conformity-observations {
+    font-size: 13px;
+    color: #334155;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 16px;
+}
+
+.conformity-signatures {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+}
+
+.conformity-signature-card {
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 14px;
+    background: #ffffff;
+    text-align: center;
+    font-size: 13px;
+    color: #334155;
+}
+
+.conformity-signature-card p {
+    margin: 4px 0 0;
+}
+
+.conformity-signature-role {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #64748b;
+    margin-bottom: 8px;
+}
+
+.conformity-signature-img-wrap {
+    margin-top: 10px;
+}
+
+.conformity-signature-img {
+    max-height: 70px;
+    max-width: 100%;
+    object-fit: contain;
+}
+
+.conformity-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
 }
 </style>

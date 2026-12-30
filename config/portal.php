@@ -34,6 +34,17 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | URL pública del ERP (para enlazar al formato de conformidad)
+    |--------------------------------------------------------------------------
+    |
+    | Base del ERP donde vive la página pública del formato de conformidad
+    | (p. ej. https://erp-spmx.com). Si queda vacía, se deduce quitando
+    | `/storage` a ERP_STORAGE_URL.
+    */
+    'erp_url' => rtrim((string) env('ERP_URL', ''), '/'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Tutoriales: panel de gestión oculto
     |--------------------------------------------------------------------------
     |
