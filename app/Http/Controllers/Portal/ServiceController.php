@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Client;
 use App\Models\PortalPayment;
 use App\Models\ServiceOrder;
+use App\Models\ServiceOrderBreakdownSignature;
 use App\Services\PortfolioService;
 use App\Services\ReceiptService;
 use Illuminate\Http\Request;
@@ -53,6 +54,9 @@ class ServiceController extends Controller
             'payments.media',
             'paymentInstallments',
             'contract',
+            'evidences.media',
+            'breakdown.items.product',
+            'breakdown.signatures.user',
         ]);
 
         $client = $serviceOrder->client;
@@ -108,6 +112,33 @@ class ServiceController extends Controller
                 'receipt_url' => ReceiptService::url($p->getFirstMedia('receipts')),
             ]);
 
+        $evidences = $serviceOrder->evidences
+            ->sortBy(fn ($evidence) => [(int) ($evidence->order ?? 999), $evidence->id])
+            ->map(function ($evidence) {
+                $media = $evidence->media
+                    ->where('collection_name', 'specific_evidences')
+                    ->map(fn ($item) => [
+                        'id' => $item->id,
+                        'file_name' => $item->file_name,
+                        'mime_type' => $item->mime_type,
+                        'is_image' => str_starts_with((string) $item->mime_type, 'image/'),
+                        'url' => ReceiptService::url($item),
+                    ])
+                    ->values()
+                    ->all();
+
+                return [
+                    'id' => $evidence->id,
+                    'title' => $evidence->title ?: 'Evidencia',
+                    'description' => $evidence->description,
+                    'comment' => $evidence->comment,
+                    'media' => $media,
+                ];
+            })
+            ->filter(fn (array $evidence) => count($evidence['media']) > 0)
+            ->values()
+            ->all();
+
         return Inertia::render('Services/Show', [
             'service' => [
                 'id' => $serviceOrder->id,
@@ -144,9 +175,132 @@ class ServiceController extends Controller
             'installments' => $installments,
             'payments' => $payments,
             'abonos' => $abonos,
+            'evidences' => $evidences,
+            'conformity' => $this->conformityPayload($serviceOrder),
             'balance' => PortfolioService::balanceForOrder($serviceOrder),
             'methods' => PortalPayment::METHODS,
         ]);
+    }
+
+    /**
+     * Formato de conformidad del cliente (despiece de materiales y firmas).
+     * El cliente firma desde el enlace público del ERP que incluye el token.
+     */
+    private function conformityPayload(ServiceOrder $serviceOrder): ?array
+    {
+        $breakdown = $serviceOrder->breakdown;
+
+        if (! $breakdown) {
+            return null;
+        }
+
+        $breakdown->loadMissing(['items.product', 'signatures.user']);
+
+        $items = $breakdown->items
+            ->sortBy('id')
+            ->map(fn ($item) => [
+                'id' => $item->id,
+                'name' => $item->product?->name ?? 'Producto eliminado',
+                'sku' => $item->product?->sku,
+                'quantity' => round((float) $item->quantity, 2),
+                'unit' => $item->unit,
+                'unit_label' => $item->unit === 'metro' ? 'metros' : 'piezas',
+            ])
+            ->values()
+            ->all();
+
+        $clientSignature = $breakdown->signature(ServiceOrderBreakdownSignature::ACTION_CLIENT);
+        $internalSignature = $breakdown->signature(ServiceOrderBreakdownSignature::ACTION_INTERNAL);
+        $isConfirmed = $breakdown->isConfirmed();
+        $hasClientSignature = $clientSignature !== null;
+
+        // Sin materiales ni estado confirmado/firmado el formato aún no existe para el cliente.
+        if (count($items) === 0 && ! $isConfirmed && ! $hasClientSignature) {
+            return null;
+        }
+
+        $totalsByUnit = collect($items)
+            ->groupBy('unit')
+            ->map(fn ($group, $unit) => [
+                'unit' => $unit,
+                'label' => $unit === 'metro' ? 'metros' : 'piezas',
+                'quantity' => round((float) $group->sum('quantity'), 2),
+            ])
+            ->values()
+            ->all();
+
+        $token = $breakdown->public_token;
+        $baseUrl = $this->erpBaseUrl();
+        $publicUrl = null;
+        $pdfUrl = null;
+
+        if ($isConfirmed && $token && $baseUrl !== '') {
+            $path = '/formato-conformidad/'.$serviceOrder->id.'/'.$token;
+            $publicUrl = $baseUrl.$path;
+            $pdfUrl = $baseUrl.$path.'/pdf';
+        }
+
+        $signatureUrl = fn (?string $path) => $path ? $this->erpStorageFileUrl($path) : null;
+
+        $statusLabel = ! $isConfirmed
+            ? 'En revisión'
+            : ($hasClientSignature ? 'Firmado' : 'Pendiente de firma');
+
+        return [
+            'id' => $breakdown->id,
+            'status' => $breakdown->status,
+            'status_label' => $statusLabel,
+            'is_confirmed' => $isConfirmed,
+            'is_signed' => $hasClientSignature,
+            'needs_signature' => $isConfirmed && ! $hasClientSignature,
+            'confirmed_at' => $breakdown->confirmed_at?->format('d/m/Y H:i'),
+            'public_url' => $publicUrl,
+            'pdf_url' => $pdfUrl,
+            'items' => $items,
+            'totals_by_unit' => $totalsByUnit,
+            'client_signature' => $clientSignature ? [
+                'signer_name' => $clientSignature->signer_name,
+                'signed_at' => $clientSignature->signed_at?->format('d/m/Y H:i'),
+                'notes' => $clientSignature->notes,
+                'no_observations' => (bool) (($clientSignature->meta['no_observations'] ?? false)),
+                'signature_url' => $signatureUrl($clientSignature->signature_path),
+            ] : null,
+            'spmx_signature' => $internalSignature ? [
+                'name' => $internalSignature->signer_name ?: $internalSignature->user?->name,
+                'position' => $internalSignature->position,
+                'signed_at' => $internalSignature->signed_at?->format('d/m/Y H:i'),
+                'signature_url' => $signatureUrl($internalSignature->signature_path),
+            ] : null,
+        ];
+    }
+
+    /**
+     * Base pública del ERP; si no está configurada, se deduce de ERP_STORAGE_URL.
+     */
+    private function erpBaseUrl(): string
+    {
+        $base = rtrim((string) config('portal.erp_url'), '/');
+        if ($base !== '') {
+            return $base;
+        }
+
+        $storage = rtrim((string) config('portal.erp_storage_url'), '/');
+        if ($storage !== '') {
+            return (string) preg_replace('#/storage$#', '', $storage);
+        }
+
+        return rtrim((string) config('app.url'), '/');
+    }
+
+    private function erpStorageFileUrl(string $path): ?string
+    {
+        $storage = rtrim((string) config('portal.erp_storage_url'), '/');
+
+        if ($storage === '') {
+            return null;
+        }
+
+        return $storage.'/'.ltrim($path, '/');
     }
 
     /**

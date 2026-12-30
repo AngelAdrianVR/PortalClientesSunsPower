@@ -91,6 +91,16 @@ class ServiceOrder extends Model
         return $this->hasOne(Contract::class);
     }
 
+    public function evidences(): HasMany
+    {
+        return $this->hasMany(ServiceOrderEvidence::class);
+    }
+
+    public function breakdown(): HasOne
+    {
+        return $this->hasOne(ServiceOrderBreakdown::class);
+    }
+
     public function getInstallationAddressAttribute(): string
     {
         $parts = array_filter([
